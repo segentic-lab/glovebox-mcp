@@ -971,3 +971,26 @@ def test_snap_programs_get_the_users_real_session_bus(monkeypatch, tmp_path):
         assert env["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/tmp/private-bus-of-a-wrapper"
     finally:
         sock.close()
+
+
+def test_type_text_submits_before_it_restores_the_clipboard(monkeypatch):
+    """Non-ASCII text goes through the clipboard, which is put back afterwards. The Return of
+    submit=True must be pressed BEFORE that: LibreOffice Calc, with a copied cell still marked,
+    pastes the clipboard once more on Return — after the restore that was the previous text,
+    and the cell held the old value while the call said ok."""
+    events = []
+    monkeypatch.setattr(server.shutil, "which", lambda p: f"/usr/bin/{p}")
+    monkeypatch.setattr(server.time, "sleep", lambda s: None)
+    monkeypatch.setattr(server, "_xclip_read", lambda n, action: ("7.5", None))
+
+    def xclip(n, action, *args, input=None):
+        events.append(("clipboard", input.decode("utf-8")))
+        return subprocess.CompletedProcess([], 0)
+    monkeypatch.setattr(server, "_xclip", xclip)
+    monkeypatch.setattr(server, "_xdo", lambda n, action, *a, **kw: events.append(("key", a[1])))
+
+    assert server._type_into(3, "type_text", "Črnomelj šž", submit=True) == "clipboard"
+    assert events == [("clipboard", "Črnomelj šž"), ("key", "ctrl+v"), ("key", "Return"), ("clipboard", "7.5")]
+    events.clear()
+    assert server._type_into(3, "type_text", "a\nb", submit=True) == "xdotool"
+    assert events == [("key", "a"), ("key", "Return"), ("key", "b"), ("key", "Return")]

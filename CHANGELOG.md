@@ -38,6 +38,11 @@ reported to MCP clients during the initialize handshake.
   so a table typed in one call ("Item⇥Price⏎Tea⇥1.8") landed in one spreadsheet row. A line
   break is now pressed as Return (`\r\n` and `\r` count as one). Text with non-ASCII characters
   went through the clipboard and was not affected.
+- **`type_text(..., submit=true)` with non-ASCII text could leave the OLD clipboard text in a
+  LibreOffice Calc cell and still say ok.** Calc, with a copied cell still marked, pastes the
+  clipboard once more on Return, and the previous clipboard had been restored by then. Return
+  is now pressed before the clipboard is put back. Found by an agent testing Calc: the cell
+  held `7.5` (copied a step earlier) instead of `Črnomelj šž`.
 - **Snap programs failed to start when the server itself ran on a private session bus** — an MCP
   client launched inside a glovebox instance, a `dbus-run-session` wrapper — and from the
   taskbar or desktop menu of an instance (`… is not a snap cgroup for tag snap.chromium.chromium`).
@@ -50,6 +55,9 @@ reported to MCP clients during the initialize handshake.
 - Single-instance programs that keep their lock outside glovebox's reach (Electron apps,
   Telegram, KeePassXC) still hand over to a copy running on the host; the taskbar reports it.
 - Snap Firefox did not connect to a nested display in testing (`cannot open display`).
+- Closing an instance while LibreOffice has an unsaved document leaves its Document Recovery
+  dialog on the next launch with that instance number (the profile is per instance); an agent
+  has to dismiss it first.
 
 ## [0.7.1] - 2026-11-24
 

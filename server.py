@@ -2145,9 +2145,24 @@ def _xclip_read(n, action):
     return None, err
 
 
-def _type_into(n, action, text, clear=False) -> str:
+def _paste_text(n, action, text) -> None:
+    """Put `text` on the clipboard and press ctrl+v. Caller holds the instance lock."""
+    r = _xclip(n, action, "-i", input=text.encode("utf-8"))
+    if r.returncode != 0:
+        if not _up(n):
+            _fail_down(action, n)
+        _fail(action, "xclip failed to set the clipboard", instance=n)
+    time.sleep(0.05)
+    _xdo(n, action, "key", "ctrl+v", opts=("--clearmodifiers",))
+    time.sleep(0.3)   # let the app finish reading the selection before it changes again
+
+
+def _type_into(n, action, text, clear=False, submit=False) -> str:
     """Type `text` into the focused field (see type_text for why non-ASCII goes via the
-    clipboard). Returns the method used. Caller holds the instance lock."""
+    clipboard), then Return when `submit`. Returns the method used. Caller holds the instance
+    lock. The Return comes BEFORE the clipboard is restored: LibreOffice Calc with a copied cell
+    still marked pastes the clipboard again on Return, and after the restore that was the
+    PREVIOUS text — the cell ended up holding the old value while the call said ok."""
     if clear:
         _xdo(n, action, "key", "ctrl+a", opts=("--clearmodifiers",))
     if any(ord(c) > 127 for c in text):
@@ -2157,14 +2172,10 @@ def _type_into(n, action, text, clear=False) -> str:
                   fix="install xclip (e.g. `sudo apt install xclip`) or send ASCII-only text",
                   instance=n)
         prev, _err = _xclip_read(n, action)        # restored below: with the host clipboard
-        r = _xclip(n, action, "-i", input=text.encode("utf-8"))   # bridge, agent text must not linger
-        if r.returncode != 0:
-            if not _up(n):
-                _fail_down(action, n)
-            _fail(action, "xclip failed to set the clipboard", instance=n)
-        time.sleep(0.05)
-        _xdo(n, action, "key", "ctrl+v", opts=("--clearmodifiers",))
-        time.sleep(0.3)   # let the app finish reading the selection before it changes again
+        _paste_text(n, action, text)               # bridge, agent text must not linger
+        if submit:
+            _xdo(n, action, "key", "Return", opts=("--clearmodifiers",))
+            time.sleep(0.15)
         try:
             _xclip(n, action, "-i", input=(prev or "").encode("utf-8"))
         except ToolError:
@@ -2179,6 +2190,8 @@ def _type_into(n, action, text, clear=False) -> str:
             if line:
                 _xdo(n, action, "type", line, opts=("--clearmodifiers", "--delay", "15"),
                      timeout=XDO_TIMEOUT + 0.03 * len(line))
+        if submit:
+            _xdo(n, action, "key", "Return", opts=("--clearmodifiers",))
         method = "xdotool"
     return method
 
@@ -2207,9 +2220,7 @@ def type_text(text: str, instance: int = 1, clear: bool = False, submit: bool = 
     observe = _validate_observe("type_text", n, observe, observe_region)
     with _ilock(n):
         extra = _foreign_input(n)
-        method = _type_into(n, "type_text", text, clear)
-        if submit:
-            _xdo(n, "type_text", "key", "Return", opts=("--clearmodifiers",))
+        method = _type_into(n, "type_text", text, clear, submit)
         return _observe(n, observe, settle_ms,
                         {"action": "type_text", **extra, "detail": f"typed {len(text)} chars" + (" + Return" if submit else ""),
                          "method": method, "cleared": bool(clear), "submitted": bool(submit)})
