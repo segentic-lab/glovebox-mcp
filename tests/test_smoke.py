@@ -943,3 +943,31 @@ def test_unwritable_staging_folder_is_a_structured_failure(monkeypatch, tmp_path
         assert "not writable" in d["error"] and "nothing was started" in d["error"] and d["fix"]
     finally:
         (ro / "files").chmod(0o700)
+
+
+def test_snap_programs_get_the_users_real_session_bus(monkeypatch, tmp_path):
+    """A snap dies with "... is not a snap cgroup" when its session bus is not the user's own —
+    which it is not when this server was started on a private bus (an MCP client running inside a
+    glovebox instance, a dbus-run-session wrapper). Snaps are pointed at $XDG_RUNTIME_DIR/bus and
+    are never wrapped in dbus-run-session; everything else keeps the private bus."""
+    import socket
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(str(tmp_path / "bus"))
+    try:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+        monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/private-bus-of-a-wrapper")
+        monkeypatch.setattr(server.shutil, "which", lambda p: f"/usr/bin/{p}")
+        monkeypatch.setattr(server, "_is_snap", lambda prog: prog in ("chromium", "firefox"))
+        for cmd in ("chromium https://example.org", "firefox"):
+            env, args, _ = server._app_env_args(7, cmd)
+            assert env["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={tmp_path}/bus", cmd
+            assert args[0] != "dbus-run-session", cmd
+        env, args, _ = server._app_env_args(7, "gimp")
+        assert args[:2] == ["dbus-run-session", "--"]
+        assert env["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/tmp/private-bus-of-a-wrapper"
+        # no user bus on this machine (a container, a bare ssh session): the env is left alone
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "missing"))
+        env, _, _ = server._app_env_args(7, "firefox")
+        assert env["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/tmp/private-bus-of-a-wrapper"
+    finally:
+        sock.close()

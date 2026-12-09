@@ -101,7 +101,7 @@ git clone https://github.com/segentic-lab/glovebox-mcp && cd glovebox-mcp && ./i
 ```
 container "glovebox"   (long-lived; survives agent sessions, restarts with Docker)
   Xvfb :0 + openbox + noVNC      a desktop nobody sits at — you watch and use it in a browser:
-    │                            http://localhost:6080/vnc.html?autoconnect=1&resize=scale
+    │                            http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale
     ├─ Xephyr :2  ── chromium    one window per instance, exactly as on a real desktop
     └─ Xephyr :3  ── …
   each agent session:  docker exec -i glovebox glovebox-server      (MCP over stdio)
@@ -341,7 +341,8 @@ new tab in it. What this cannot do:
   VS Code or Element, Telegram, KeePassXC) still hands over to the copy on your desktop when one
   is running. The taskbar detects it — the program quits without a window here — and says so;
   nothing is silently lost. Close the outside copy or start the program in the instance first.
-- Snap packages keep the real session bus (snapd needs it to start them). Snap Firefox did not
+- Snap packages get the user's real session bus (snapd needs it to start them), also when the
+  server itself runs on a private one. Snap Firefox did not
   reach a nested display in our test (`cannot open display`); snap Chromium works.
 - A `.desktop` override of your own in `~/.local/share/applications` comes before glovebox's.
 - The taskbar needs GTK 3 for the system python (`python3-gi`, `gir1.2-gtk-3.0`; `install.sh`

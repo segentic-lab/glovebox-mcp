@@ -49,6 +49,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -815,6 +816,22 @@ def _is_snap(program: str) -> bool:
     return path.startswith("/snap/") or os.path.realpath(path) == "/usr/bin/snap"
 
 
+def _user_bus_env(appenv: dict) -> None:
+    """Point `appenv` at the user's REAL session bus. A snap needs it even when this server was
+    itself started on a private bus (an MCP client launched inside a glovebox instance, a
+    `dbus-run-session` wrapper, some agent harnesses): `snap run` asks the user's systemd for
+    the app's scope over that bus, and anywhere else it dies with "... is not a snap cgroup".
+    systemd always puts the user bus at $XDG_RUNTIME_DIR/bus; left alone when it is not there."""
+    run = appenv.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    sock = os.path.join(run, "bus")
+    try:
+        if stat.S_ISSOCK(os.stat(sock).st_mode):
+            appenv["XDG_RUNTIME_DIR"] = run
+            appenv["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={sock}"
+    except OSError:
+        pass
+
+
 def _wm_env(n) -> dict:
     """Env for the window manager and the panel: what they start (menu items) must not be able
     to reach the host's Wayland compositor."""
@@ -960,6 +977,8 @@ def _app_env_args(n, command):
             args.append(f"-env:UserInstallation=file://{prof}")
         if shutil.which("dbus-run-session") and not _is_snap(args[0]):
             args = ["dbus-run-session", "--"] + args
+    if _is_snap(args[0]):
+        _user_bus_env(appenv)
     return appenv, args, base
 
 
@@ -2152,8 +2171,14 @@ def _type_into(n, action, text, clear=False) -> str:
             pass          # best-effort: the text was typed; a failed restore must not fail the call
         method = "clipboard"
     else:
-        _xdo(n, action, "type", text, opts=("--clearmodifiers", "--delay", "15"),
-             timeout=XDO_TIMEOUT + 0.03 * len(text))
+        # `xdotool type` drops "\n" without an error (3.20160805: "a\tb\nc" arrives as "a\tbc" —
+        # a table typed into Calc landed in one row), so a line break is pressed as Return.
+        for i, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
+            if i:
+                _xdo(n, action, "key", "Return", opts=("--clearmodifiers",))
+            if line:
+                _xdo(n, action, "type", line, opts=("--clearmodifiers", "--delay", "15"),
+                     timeout=XDO_TIMEOUT + 0.03 * len(line))
         method = "xdotool"
     return method
 
@@ -2167,6 +2192,8 @@ def type_text(text: str, instance: int = 1, clear: bool = False, submit: bool = 
     Returns {"ok", "action", "instance", "detail", "method": "xdotool"|"clipboard", "warnings"?}.
     clear=true selects the field's content first (ctrl+a) so the text REPLACES it;
     submit=true presses Return afterwards — one call for "fill and submit".
+    A line break in the text is pressed as Return (a new row in a spreadsheet or editor — and a
+    submit in a one-line form field), a tab as Tab.
     Pure ASCII is typed via xdotool (timeout scales with length); text with any non-ASCII char
     (č/š/ž …) is inserted via the clipboard + ctrl+v, because xdotool's synthetic unicode
     keystrokes get silently dropped by some toolkits (e.g. Inkscape's GTK canvas) even though
@@ -3187,7 +3214,7 @@ def status() -> str:
                 "press or set a control without moving the pointer")
     container = None
     if IN_CONTAINER:
-        container = {"view_url": os.environ.get("GLOVEBOX_VIEW_URL", "http://localhost:6080/vnc.html"),
+        container = {"view_url": os.environ.get("GLOVEBOX_VIEW_URL", "http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale"),
                      "files": "/app/files is a folder on the host (container-data/files by default)",
                      "browser_sandbox": _userns_ok(),
                      "vision": "host-service" if REMOTE_VISION else "in-container (OCR)",

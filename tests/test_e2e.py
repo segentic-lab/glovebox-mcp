@@ -728,6 +728,49 @@ def test_fill_checks_the_focus_of_a_native_app(x99, tmp_path):
     asyncio.run(run())
 
 
+GTK_TEXTVIEW = """
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+w = Gtk.Window(title="lines"); w.set_default_size(500, 300)
+t = Gtk.TextView(); t.set_accepts_tab(True); w.add(t)
+w.connect("destroy", Gtk.main_quit); w.show_all(); t.grab_focus(); Gtk.main()
+"""
+
+
+@pytest.mark.skipif(not (shutil.which("Xephyr") and shutil.which("xclip") and _system_gtk_atspi()),
+                    reason="Xephyr, xclip or system GTK bindings missing")
+def test_type_text_keeps_line_breaks(x99, tmp_path):
+    """ASCII text with newlines: `xdotool type` drops "\\n" silently, so each line break must
+    arrive as Return — a table typed into a spreadsheet used to land in one row."""
+    script = tmp_path / "lines.py"
+    script.write_text(GTK_TEXTVIEW)
+
+    async def run():
+        async with glovebox({"GLOVEBOX_HOST_DISPLAY": f":{DISP}"}) as (s, _):
+            n = payload(await s.call_tool("launch_app", {"command": f"/usr/bin/python3 {script}", "size": "700x400"}))["instance"]
+            try:
+                win = None
+                for _i in range(40):
+                    w = payload(await s.call_tool("window_info", {"instance": n}))
+                    if w.get("active") and w["active"]["title"] == "lines":
+                        win = w["active"]
+                        break
+                    await asyncio.sleep(0.5)
+                assert win, "the GTK window never appeared"
+                await asyncio.sleep(1.0)
+                await s.call_tool("click", {"x": win["x"] + win["width"] // 2, "y": win["y"] + win["height"] // 2, "instance": n})
+                text = "Item\tPrice\r\nTea\t1.8\n\nJuice\t3.2"
+                r = await s.call_tool("type_text", {"text": text, "instance": n})
+                assert not r.is_error and payload(r)["method"] == "xdotool"
+                await s.call_tool("press_keys", {"keys": "ctrl+a ctrl+c", "instance": n, "settle_ms": 300})
+                got = payload(await s.call_tool("clipboard", {"action": "get", "instance": n}))["text"]
+                assert got == "Item\tPrice\nTea\t1.8\n\nJuice\t3.2"
+            finally:
+                await s.call_tool("close_instance", {"instance": n})
+    asyncio.run(run())
+
+
 def _xkbcommon_accepts(display, press_key_env=None):
     """{device id: bool} for the keyboard devices of `display`, as xkbcommon-x11 sees them (what
     Qt and SDL use). None when the libraries are not installed."""

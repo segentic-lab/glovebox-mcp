@@ -47,7 +47,7 @@ LOCAL_IMAGE = "glovebox-mcp:local"
 REGISTRY_IMAGE = f"ghcr.io/segentic-lab/glovebox-mcp:{__version__}"
 PORT = os.environ.get("GLOVEBOX_VIEW_PORT", "6080")
 DATA = os.environ.get("GLOVEBOX_DATA") or os.path.join(HERE, "container-data")
-VIEW_URL = f"http://localhost:{PORT}/vnc.html?autoconnect=1&resize=scale"
+VIEW_URL = f"http://localhost:{PORT}/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale"
 # settings of the launcher itself or of a host install — meaningless (or wrong) inside the container
 VISION_MOUNT = "/run/glovebox-vision"          # where the host's shared vision socket appears inside
 APP_SETS = ("browser", "basic", "full")

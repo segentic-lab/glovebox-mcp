@@ -67,7 +67,7 @@ ENV GLOVEBOX_APPS=${APPS} \
     GLOVEBOX_IN_CONTAINER=1 \
     GLOVEBOX_HOST_DISPLAY=:0 \
     GLOVEBOX_VISION=auto \
-    GLOVEBOX_VIEW_URL="http://localhost:6080/vnc.html?autoconnect=1&resize=scale"
+    GLOVEBOX_VIEW_URL="http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale"
 VOLUME ["/app/files", "/app/profiles"]
 EXPOSE 6080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD xdpyinfo -display :0 >/dev/null 2>&1 || exit 1

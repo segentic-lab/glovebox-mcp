@@ -99,7 +99,7 @@ answered in `"source"`.
 | Wait for a page/dialog by its text | `wait_for_text("Welcome", instance)` → `satisfied` / `timed_out` (honest) |
 | Click a known pixel | `click(x, y, instance, observe="screenshot")` — `count=2` double, `modifiers="ctrl"` ctrl-click |
 | Set a form field (click + focus check + replace + read back) | `fill("Nadja Kovačič", x, y, instance)` or `fill("…", element=<id>)` — a miss or an unannounced password field fails with nothing typed; passwords need `allow_password=True` |
-| Type into the focused field | `type_text("…", instance)` — unicode-safe automatically; `clear=True` replaces, `submit=True` adds Return |
+| Type into the focused field | `type_text("…", instance)` — unicode-safe automatically; `clear=True` replaces, `submit=True` adds Return; `\n` in the text is Return and `\t` is Tab, so `"Item\tPrice\nTea\t1.8"` fills a 2×2 block of a spreadsheet in one call |
 | Browser: URL, navigate, page text, JS | `browser(action="info"/"navigate"/"text"/"eval", instance, url=…, js=…)` — exact, no OCR |
 | Long page script (fetch loops) | `browser("eval", js=…, timeout_s=120)` (max 600). On `timed_out` the script keeps running: start it un-awaited (`js="work().then(r => { window.__r = r }); 'started'"`) and poll `js="window.__r"` |
 | Big eval result | over `max_chars` (default 100000, max 1000000) you get `truncated: true` + `result_json` (a cut string) instead of `result` — return less (slice/map) or raise `max_chars` |

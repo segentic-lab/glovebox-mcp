@@ -33,6 +33,19 @@ reported to MCP clients during the initialize handshake.
   there ("is not a snap cgroup").
 - The window manager and what it starts no longer inherit `WAYLAND_DISPLAY`.
 
+### Fixed
+- **`type_text` kept no line breaks in ASCII text.** `xdotool type` drops `\n` without an error,
+  so a table typed in one call ("Item⇥Price⏎Tea⇥1.8") landed in one spreadsheet row. A line
+  break is now pressed as Return (`\r\n` and `\r` count as one). Text with non-ASCII characters
+  went through the clipboard and was not affected.
+- **Snap programs failed to start when the server itself ran on a private session bus** — an MCP
+  client launched inside a glovebox instance, a `dbus-run-session` wrapper — and from the
+  taskbar or desktop menu of an instance (`… is not a snap cgroup for tag snap.chromium.chromium`).
+  A snap is now given the user's real bus (`$XDG_RUNTIME_DIR/bus`) wherever the server runs.
+- **The container's web viewer stayed on noVNC's "Connect" screen after a dropped connection**
+  (a tab left in the background, a restarted container). The viewer address now carries
+  `reconnect=1&reconnect_delay=2000`, so the page reconnects by itself.
+
 ### Known limits
 - Single-instance programs that keep their lock outside glovebox's reach (Electron apps,
   Telegram, KeePassXC) still hand over to a copy running on the host; the taskbar reports it.

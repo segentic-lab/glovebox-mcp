@@ -49,5 +49,5 @@ fi
 x11vnc -display :0 -forever -shared -localhost -rfbport 5900 $AUTH -noxdamage -quiet >/tmp/x11vnc.log 2>&1 &
 websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 
-echo "glovebox: desktop ${SIZE} ready (user $(id -u)) — watch it at ${GLOVEBOX_VIEW_URL:-http://localhost:6080/vnc.html}" >&2
+echo "glovebox: desktop ${SIZE} ready (user $(id -u)) — watch it at ${GLOVEBOX_VIEW_URL:-http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale}" >&2
 wait "$XVFB"

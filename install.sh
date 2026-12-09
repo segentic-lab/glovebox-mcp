@@ -225,7 +225,7 @@ JSON
   if [[ ! -f .mcp.json ]]; then cp mcp-config.json .mcp.json; echo "▶ wrote .mcp.json (Claude Code picks it up in this folder; copy it to other projects)"; fi
   [[ "$SKILL" == 1 && -d "$HOME/.claude" ]] && install_skill
   echo "✓ Done. Glovebox runs in the container 'glovebox'. Wrote mcp-config.json."
-  echo "  Watch and use the sandbox desktop at http://localhost:6080/vnc.html?autoconnect=1&resize=scale"
+  echo "  Watch and use the sandbox desktop at http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&reconnect_delay=2000&resize=scale"
   echo "  Files you stage and browser logins live in $DIR/container-data/ (kept when the container is rebuilt)."
   exit 0
 fi
