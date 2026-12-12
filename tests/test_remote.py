@@ -174,3 +174,25 @@ def test_rdp_probe_tells_rdp_from_something_else():
     with pytest.raises(remote.RemoteError) as e:
         remote.probe_rdp({"name": "x", "host": "127.0.0.1", "port": port})
     assert "does not answer as an RDP server" in e.value.error
+
+
+def test_rdp_certificate_problem_names_the_pin(tmp_path):
+    """FreeRDP's log on an IP-addressed Windows machine (as seen live on a Windows 11 VM)."""
+    import server
+    log = tmp_path / "app.log"
+    log.write_text(
+        "[22:01:01:001] [1:2] [ERROR][com.freerdp.crypto] - [tls_print_certificate_name_mismatch_error]: "
+        "@           WARNING: CERTIFICATE NAME MISMATCH!           @\n"
+        "[22:01:01:001] [1:2] [ERROR][com.freerdp.crypto] - [tls_print_certificate_name_mismatch_error]: "
+        "Common Name (CN):\n"
+        "[22:01:01:001] [1:2] [ERROR][com.freerdp.crypto] - [tls_print_certificate_name_mismatch_error]: "
+        "\tDESKTOP-AB12CD3\n"
+        "[22:01:01:002] [1:2] [WARN][com.freerdp.crypto] - [tls_print_new_certificate_warn]: The fingerprint "
+        "for the host key sent by the remote host is 67:00:2e:d3:be:8c:d1:13:a3:69:ce:20:bc:69:ff:f4:6c:e0:44:57:"
+        "ca:8d:95:c9:51:ef:52:f4:19:f4:da:c8\n")
+    error, fix = server._rdp_certificate_problem(str(log))
+    assert "DESKTOP-AB12CD3" in error
+    assert '"certificate": "fingerprint:sha256:67002ed3be8cd113a369ce20bc69fff46ce04457ca8d95c951ef52f419f4dac8"' in fix
+    clean = tmp_path / "clean.log"
+    clean.write_text("[WARN] keycode 0x08 -> no RDP scancode found\n")
+    assert server._rdp_certificate_problem(str(clean)) is None

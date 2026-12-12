@@ -21,6 +21,9 @@ reported to MCP clients during the initialize handshake.
   `list_instances`/`status` mark remote instances (also for a server started later) and
   `status().remote` lists the targets and the installed clients. The container's `basic` and
   `full` app sets ship both clients. New dependency: `cryptography` (VNC's password check).
+  A refused RDP certificate (the usual case for a Windows machine reached by IP: its certificate
+  names the computer) fails with the cause and the exact `fingerprint:sha256:` pin to add.
+  Checked live against a Windows 11 VM over RDP.
 - **Taskbar for a person working in the window.** `launch_app(..., panel=true)`, or
   `GLOVEBOX_PANEL=1` for every launch and `start-display.sh`, adds a 32 px bar on the bottom edge:
   an Applications menu built from the machine's `.desktop` entries, Run…, a button per open

@@ -1294,6 +1294,33 @@ def _client_window(n) -> bool:
     return bool(out.strip())
 
 
+def _rdp_certificate_problem(path):
+    """FreeRDP refuses a certificate it would have to ask about (name mismatch, unknown or
+    changed key) — with nobody to answer it ends with a TLS error. Name the cause and the
+    fingerprint to pin, or None if the log shows no certificate trouble."""
+    try:
+        with open(path, errors="replace") as f:
+            log = f.read()
+    except OSError:
+        return None
+    fp = re.search(r"fingerprint for the host key sent by the remote host is ([0-9a-fA-F:]{40,})", log)
+    cn = re.search(r"Common Name \(CN\):\s*\n.*?\]: \s*(\S+)", log)
+    mismatch, changed = "NAME MISMATCH" in log, "HAS CHANGED" in log
+    if not (fp or mismatch or changed):
+        return None
+    why = ("the remote's certificate is issued to " + (cn.group(1) if cn else "another name") +
+           ", not to the address in the target" if mismatch else
+           "the remote's certificate differs from the one trusted before" if changed else
+           "the remote's certificate is not trusted yet")
+    pin = f'"certificate": "fingerprint:sha256:{fp.group(1).replace(":", "").lower()}"' if fp else ""
+    return (f"RDP refused the certificate: {why}",
+            ("the person checks the fingerprint on the remote machine and pins it in the target: " + pin
+             if pin else "set \"certificate\" in the target to fingerprint:sha256:<hex> or ignore")
+            + (f"; or use the name {cn.group(1)} as host" if cn and mismatch else "")
+            + ". On Windows, PowerShell shows it: Get-ChildItem 'Cert:\\LocalMachine\\Remote Desktop' | "
+              "ForEach-Object { [BitConverter]::ToString($_.GetCertHash('SHA256')) }")
+
+
 def _log_tail(path, lines=3, keep=("error", "fail", "denied", "refused", "authentic", "logon", "certificate")):
     try:
         with open(path, errors="replace") as f:
@@ -1393,12 +1420,17 @@ def connect_remote(target: str = "", size: str = "") -> str:
             args, stdin_data = [client, "/args-from:stdin"], "\n".join(lines) + "\n"
         proc, err, fix = _spawn_checked(n, args, appenv, _app_log(n), REMOTE_APT, stdin_data=stdin_data)
         if err:
-            raise remote.RemoteError(err, fix or "app_log() would show the client's output")
+            cert = _rdp_certificate_problem(_app_log(n)) if t["protocol"] == "rdp" else None
+            raise remote.RemoteError(*cert) if cert else remote.RemoteError(
+                err, fix or "app_log() would show the client's output")
         deadline = time.time() + REMOTE_CONNECT_S
         while time.time() < deadline and proc.poll() is None and not _client_window(n):
             time.sleep(0.3)
         time.sleep(1.0)                     # a refused login closes the window again at once
         if proc.poll() is not None:
+            cert = _rdp_certificate_problem(_app_log(n)) if t["protocol"] == "rdp" else None
+            if cert:
+                raise remote.RemoteError(*cert)
             tail = _log_tail(_app_log(n))
             raise remote.RemoteError(f"the {t['protocol'].upper()} client ended without a session"
                                      + (f": {tail}" if tail else ""),

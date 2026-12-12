@@ -417,7 +417,11 @@ command line other users could read with `ps`, and never through the agent.
 Turning remote access on:
 
 - **Windows** (Pro, Enterprise, Education, Server; Home cannot accept connections): Settings →
-  System → Remote Desktop → On. Use an account with a password that is in the "Remote Desktop
+  System → Remote Desktop → On. Windows signs RDP with a certificate issued to its computer name,
+  so a target that uses the IP address fails on the first connect with the certificate's
+  fingerprint in `fix`: check it on the machine (PowerShell:
+  `Get-ChildItem 'Cert:\LocalMachine\Remote Desktop' | % { [BitConverter]::ToString($_.GetCertHash('SHA256')) }`)
+  and pin it as `"certificate": "fingerprint:sha256:<hex>"`. Use an account with a password that is in the "Remote Desktop
   Users" group (`net localgroup "Remote Desktop Users" gbtest /add`). A connection signs out
   whoever uses the machine's own screen.
 - **macOS**: System Settings → General → Sharing → Screen Sharing → (i) → "VNC viewers may
