@@ -9,6 +9,18 @@ reported to MCP clients during the initialize handshake.
 ## [Unreleased]
 
 ### Added
+- **`connect_remote(target, size?)` — remote desktops** (32 tools). Opens a Windows, macOS or
+  Linux computer over RDP (FreeRDP) or VNC (TigerVNC's viewer) in a new instance; the other tools
+  drive it unchanged. Targets come from a file the person writes (`GLOVEBOX_REMOTES`, default
+  `~/.config/glovebox/remotes.json`): the agent names a target and never sees a host it may not
+  reach or a password. Passwords come from a file, an environment variable or the entry, and
+  reach the client through its environment or stdin, not its command line. Each target is probed
+  before a window opens: unknown name, host that does not answer, a port that is not VNC/RDP and
+  a rejected VNC password fail with a fix; the VNC probe also reads the remote screen size, so
+  clicks map 1:1. On a remote instance grounding is vision-only (`source="a11y"` fails with a fix).
+  `list_instances`/`status` mark remote instances (also for a server started later) and
+  `status().remote` lists the targets and the installed clients. The container's `basic` and
+  `full` app sets ship both clients. New dependency: `cryptography` (VNC's password check).
 - **Taskbar for a person working in the window.** `launch_app(..., panel=true)`, or
   `GLOVEBOX_PANEL=1` for every launch and `start-display.sh`, adds a 32 px bar on the bottom edge:
   an Applications menu built from the machine's `.desktop` entries, Run…, a button per open

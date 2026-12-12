@@ -5,3 +5,4 @@ mcp[cli]>=2.0,<3
 mss
 Pillow
 websocket-client
+cryptography

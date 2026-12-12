@@ -89,6 +89,7 @@ answered in `"source"`.
 | Goal | Call |
 |---|---|
 | Orient: version, vision mode + why, GPU, instances, deps | `status()` |
+| Drive a remote Windows / Mac / Linux computer | `connect_remote("win-test")` (names from `status().remote.targets`) → its `instance` with the usual tools; vision and screenshots only |
 | See the screen / zoom / cheaper shot | `screenshot(instance)` · `screenshot(instance, region="x,y,w,h")` · `screenshot(instance, scale=0.5, format="jpeg")` |
 | List elements + coords | `parse_screen(instance)` → `click_element(id, instance)` |
 | Find one element by its text | `find_elements("Sign in", instance, type="button")` → `click_element(id)` — no 300-element scan |
@@ -194,6 +195,22 @@ answered in `"source"`.
 - **Stale ids** — `parse_screen` ids are only valid until the screen changes. Re-parse after
   navigation before `click_element`.
 
+## Remote desktops (`connect_remote`)
+
+`connect_remote(target)` opens a real computer's desktop (RDP or VNC) as an instance. Targets are
+names the person listed; you cannot pass a host or a password, and `connect_remote()` with no
+target lists them. On that instance:
+
+- **Pixels only.** `find_elements` / `parse_screen` answer from vision (`a11y_unavailable` says
+  why); `act`, `browser` and `upload_file` do not apply. Read `screenshot`s and click coordinates.
+- **`fill` cannot check the focus** (`focus_checked: false`): click the field, type, then confirm
+  with a screenshot or `find_elements` on the typed text.
+- **It is a real machine.** Every click lands on it, and a connection may sign out the person
+  using its own screen. Do not close, delete, install, send or change settings the task did not
+  ask for. Remote apps are slower to draw: `wait_for_stable` after each step.
+- On a Mac, `super` is ⌘ (`press_keys("super+c")`).
+- `close_instance(id)` disconnects; it does not sign the remote user out.
+
 ## When to STOP (do not brute-force)
 
 Stop and report to the user — do not guess, hammer, or fabricate data — when you hit:
@@ -201,7 +218,8 @@ Stop and report to the user — do not guess, hammer, or fabricate data — when
 - a **CAPTCHA**, **SMS / 2FA / phone verification**, or an **email confirmation** you can't read;
 - a flow that only allows **Google / LinkedIn / social login** you aren't signed into;
 - a **paywall** or a "buy / upgrade" gate;
-- a login you have no credentials for (never invent a password);
+- a login you have no credentials for (never invent a password) — including a remote target whose
+  `connect_remote` fails on the password: the person fixes the targets file;
 - a `fix` that asks for installation or configuration on the host (missing xclip, GPU, vision
   backend) — report it, the user has to do it.
 

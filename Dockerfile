@@ -34,7 +34,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The app set — its own layer, so changing it does not rebuild the stack above. Everything here
 # speaks AT-SPI (GTK/Qt/LibreOffice), so find_elements/act work on it without vision.
 RUN set -e; \
-    BASIC="mousepad pcmanfm xterm evince eog galculator file-roller gir1.2-gtk-3.0"; \
+    BASIC="mousepad pcmanfm xterm evince eog galculator file-roller gir1.2-gtk-3.0 tigervnc-viewer freerdp3-x11"; \
     case "$APPS" in \
       browser|chrome) PKGS="" ;; \
       basic) PKGS="$BASIC" ;; \
@@ -54,7 +54,7 @@ RUN useradd -m -u ${UID} -s /bin/bash glovebox \
 WORKDIR /app
 COPY --chown=glovebox:glovebox pyproject.toml README.md _version.py ./
 COPY --chown=glovebox:glovebox server.py vision.py vision_service.py host_bridge.py a11y.py a11y_focus.py \
-     a11y_tree.py appmenu.py panel.py _paths.py container.py AGENTS.md ./
+     a11y_tree.py appmenu.py panel.py remote.py _paths.py container.py AGENTS.md ./
 COPY docker/entrypoint.sh /usr/local/bin/glovebox-entrypoint
 COPY docker/glovebox-server /usr/local/bin/glovebox-server
 RUN chmod 755 /usr/local/bin/glovebox-entrypoint /usr/local/bin/glovebox-server \

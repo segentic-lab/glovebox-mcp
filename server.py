@@ -80,6 +80,7 @@ from PIL import Image, ImageChops, ImageDraw
 import a11y
 import appmenu
 import host_bridge
+import remote
 import vision
 import vision_service
 from _paths import disp as _disp, display_up, tmp_dir
@@ -518,7 +519,8 @@ def _instance_rows():
             rows.append({"instance": n, "display": _disp(n), "name": info.get("name", "?"),
                          "command": info.get("command", "(unknown)"), "up": True,
                          "title": _title(n), "launched_here": n in _LAUNCHED,
-                         "clipboard_sync": host_bridge.running(n)})
+                         "clipboard_sync": host_bridge.running(n),
+                         **({"remote": _remote_of(n)} if _remote_of(n) else {})})
     return rows
 
 
@@ -646,6 +648,10 @@ def _kill_xephyr(n):
 
 def _forget(n):
     INSTANCES.pop(n, None)
+    try:
+        os.unlink(os.path.join(TMP, f"remote-{int(n)}.json"))
+    except OSError:
+        pass
     _LAST.pop(n, None)
     _LAST_EL.pop(n, None)
     _PTR.pop(n, None)
@@ -982,7 +988,7 @@ def _app_env_args(n, command):
     return appenv, args, base
 
 
-def _spawn_checked(n, args, appenv, logpath, fix_hint, append=False):
+def _spawn_checked(n, args, appenv, logpath, fix_hint, append=False, stdin_data=None):
     """Start a GUI process, give it 0.6 s, and fail (with its stderr tail) if it already died —
     a 'launched' that drew nothing is the most expensive lie a computer-use server can tell.
     Returns (proc, error, fix); error is None on success."""
@@ -994,8 +1000,15 @@ def _spawn_checked(n, args, appenv, logpath, fix_hint, append=False):
             # its own session = its own process group: close_instance can then end the whole tree
             # (dbus-run-session -> launcher script -> the real binary), not just the first pid
             proc = subprocess.Popen(args, env=appenv, stdout=subprocess.DEVNULL, stderr=lf,
+                                    stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
                                     start_new_session=True)
         _GROUPS[int(n)].add(proc.pid)
+        if stdin_data is not None:      # secrets go through the pipe, never the command line
+            try:
+                proc.stdin.write(stdin_data.encode())
+                proc.stdin.close()
+            except OSError:
+                pass
     except FileNotFoundError:
         return None, f"command not found: {args[0]}", fix_hint
     except OSError as e:
@@ -1031,6 +1044,49 @@ def _resolve_path(action, n, filepath):
               fix="list_files(instance) shows the staging folder files/<N>/ — drop the file there or pass an absolute path that exists",
               instance=n)
     return p
+
+
+def _open_display(action, size, title, label, command) -> int:
+    """Start a new Xephyr display (number chosen under the cross-process lock), wait until it
+    answers, register it as launched here. Fails (isError) with the Xephyr log tail."""
+    with _LOCK, _launch_lock():
+        _register_existing()
+        n = _next_free()
+        try:
+            with open(_xephyr_log(n), "wb") as lf:
+                xeph = subprocess.Popen(
+                    ["Xephyr", _disp(n), "-screen", size, "-resizeable", "-ac",
+                     "-title", title.replace("{display}", _disp(n))],
+                    env=_host_env(), stdout=subprocess.DEVNULL, stderr=lf)
+        except FileNotFoundError:
+            _fail(action, "Xephyr is not installed", fix="sudo apt install xserver-xephyr (./install.sh does it)")
+        except OSError as e:
+            _fail(action, f"could not start Xephyr: {e}", fix="check the host display and permissions")
+        _reap(xeph)
+        for _ in range(40):
+            if _up(n):
+                break
+            if xeph.poll() is not None:
+                break
+            time.sleep(0.25)
+        if not _up(n):
+            try:
+                xeph.kill()
+            except OSError:
+                pass
+            try:
+                with open(_xephyr_log(n), errors="replace") as lf:
+                    tail = " | ".join(lf.read().strip().splitlines()[-3:])[:300]
+            except OSError:
+                tail = ""
+            _fail(action, f"Xephyr {_disp(n)} did not start" + (f": {tail}" if tail else ""),
+                  fix=f"check that the host display {HOST} is reachable (GLOVEBOX_HOST_DISPLAY) and the size "
+                      f"is valid; the full log is {_xephyr_log(n)}",
+                  instance=n)
+        INSTANCES[n] = {"name": label, "command": command, "size": size,
+                        "xephyr_pid": xeph.pid, "app_pid": None}
+        _LAUNCHED.add(n)
+    return n
 
 
 # ---------- instance management ----------
@@ -1083,43 +1139,8 @@ def launch_app(command: str, name: str = "", size: str = "1440x900", panel: bool
         _fail("launch_app", f"cannot parse command {command!r}: {e} — nothing was started",
               fix="pass a shell-quoted command such as 'chromium' or \"inkscape 'my file.svg'\"; "
                   "an empty command is only valid with panel=true (an instance with just the desktop)")
-    with _LOCK, _launch_lock():
-        _register_existing()
-        n = _next_free()
-        try:
-            with open(_xephyr_log(n), "wb") as lf:
-                xeph = subprocess.Popen(
-                    ["Xephyr", _disp(n), "-screen", size, "-resizeable", "-ac",
-                     "-title", f"Glovebox {_disp(n)} — {name or command[:28] or 'desktop'}"],
-                    env=_host_env(), stdout=subprocess.DEVNULL, stderr=lf)
-        except FileNotFoundError:
-            _fail("launch_app", "Xephyr is not installed", fix="sudo apt install xserver-xephyr (./install.sh does it)")
-        except OSError as e:
-            _fail("launch_app", f"could not start Xephyr: {e}", fix="check the host display and permissions")
-        _reap(xeph)
-        for _ in range(40):
-            if _up(n):
-                break
-            if xeph.poll() is not None:
-                break
-            time.sleep(0.25)
-        if not _up(n):
-            try:
-                xeph.kill()
-            except OSError:
-                pass
-            try:
-                with open(_xephyr_log(n), errors="replace") as lf:
-                    tail = " | ".join(lf.read().strip().splitlines()[-3:])[:300]
-            except OSError:
-                tail = ""
-            _fail("launch_app", f"Xephyr {_disp(n)} did not start" + (f": {tail}" if tail else ""),
-                  fix=f"check that the host display {HOST} is reachable (GLOVEBOX_HOST_DISPLAY) and the size "
-                      f"is valid; the full log is {_xephyr_log(n)}",
-                  instance=n)
-        INSTANCES[n] = {"name": name or command or "desktop", "command": command or "(desktop)", "size": size,
-                        "xephyr_pid": xeph.pid, "app_pid": None}
-        _LAUNCHED.add(n)
+    n = _open_display("launch_app", size, "Glovebox {display} — " + (name or command[:28] or "desktop"),
+                      name or command or "desktop", command or "(desktop)")
     try:
         warnings = _start_wm(n)
         time.sleep(0.5)
@@ -1229,6 +1250,183 @@ def start_app(command: str, instance: int = 1) -> str:
     if err:
         _fail("start_app", err, fix=fix or "check the command; app_log(instance) shows its stderr", instance=n)
     return _ok("start_app", n, command=command, pid=proc.pid)
+
+
+# ---------- remote desktops ----------
+VNC_CLIENTS = ("xtigervncviewer", "vncviewer")
+RDP_CLIENTS = ("xfreerdp3", "xfreerdp")
+REMOTE_APT = "sudo apt install tigervnc-viewer freerdp3-x11 (the container's basic and full app sets have them)"
+REMOTE_CONNECT_S = 20   # seconds the client may take to log in and draw its first window
+
+
+def _client(protocol):
+    return next((c for c in (VNC_CLIENTS if protocol == "vnc" else RDP_CLIENTS) if shutil.which(c)), None)
+
+
+def _remote_file(n) -> str:
+    return os.path.join(TMP, f"remote-{int(n)}.json")
+
+
+def _remote_of(n):
+    """The remote target an instance shows, or None. Kept in a file next to the instance too, so a
+    server that restarts (or another agent's server) still knows the screen is a real computer."""
+    info = INSTANCES.get(int(n), {}).get("remote")
+    if info:
+        return info
+    try:
+        with open(_remote_file(n)) as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not _up(n):
+        return None
+    if int(n) in INSTANCES:
+        INSTANCES[int(n)]["remote"] = info
+    return info
+
+
+def _client_window(n) -> bool:
+    try:
+        out = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "."], env=_env(n),
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(out.strip())
+
+
+def _log_tail(path, lines=3, keep=("error", "fail", "denied", "refused", "authentic", "logon", "certificate")):
+    try:
+        with open(path, errors="replace") as f:
+            rows = [r.strip() for r in f.read().splitlines() if r.strip()]
+    except OSError:
+        return ""
+    hits = [r for r in rows if any(k in r.lower() for k in keep)] or rows
+    return " | ".join(r[-220:] for r in hits[-lines:])
+
+
+@mcp.tool(annotations=_ACTS)
+def connect_remote(target: str = "", size: str = "") -> str:
+    """Open a REMOTE computer's desktop (Windows, macOS or Linux, over RDP or VNC) in a new
+    instance, so every other tool — screenshot, click, type_text, press_keys, drag, scroll,
+    find_elements with vision — drives that computer. Returns its instance id like launch_app.
+
+    `target` is a NAME from the person's remote targets file (status() → remote.targets lists
+    them; GLOVEBOX_REMOTES, default ~/.config/glovebox/remotes.json). You cannot pass a host or a
+    password: only targets the person listed can be reached, and their passwords never pass
+    through you. With target='' the call lists the targets and connects to nothing.
+    `size` (RDP only, 'WxH'): the remote session's screen size; default the target's size or
+    1440x900. A VNC display takes the remote screen's own size.
+
+    Before anything starts, the target is probed: an unknown name, a host that does not answer,
+    a port that is not VNC/RDP, or a VNC password the server rejects fail (isError) with a fix.
+    RDP logins are checked by the client: a refused login fails after the display opened (it is
+    closed again) with the client's log line. Returns {"ok", "instance", "remote": {target,
+    protocol, host, port, user}, "width", "height", "client", "warnings", "keyboard"}.
+
+    What differs from a local app: the remote screen is pixels, so accessibility grounding,
+    act(), browser() and upload_file() do not reach into it — find_elements/parse_screen answer
+    from vision (OCR or OmniParser) or you read screenshot()s; fill() types without a focus check
+    (focus_checked: false), so verify with a screenshot. Every click lands on a REAL computer:
+    look before you act, and do not close, delete or send anything the task did not ask for.
+    Keys pass through as the person's keyboard would (on a Mac, super = ⌘). close_instance(id)
+    disconnects; it does not log the remote user out."""
+    try:
+        targets = remote.load()
+    except remote.RemoteError as e:
+        _fail("connect_remote", e.error, fix=e.fix)
+    path = remote.config_path()
+    listing = [remote.public(t) for t in targets.values()]
+    if not target:
+        return _ok("connect_remote", detail="no target given: nothing was connected", targets=listing,
+                   config=path)
+    if target not in targets:
+        _fail("connect_remote", f"no remote target named {target!r}" + ("" if targets else f" ({path} has none)"),
+              fix=("use one of: " + ", ".join(targets)) if targets else
+                  f"the person adds targets to {path}, e.g. {remote.EXAMPLE}", targets=listing)
+    t = targets[target]
+    client = _client(t["protocol"])
+    if not client:
+        _fail("connect_remote", f"no {t['protocol'].upper()} client is installed", fix=REMOTE_APT)
+    want = size or t["size"] or "1440x900"
+    if not re.fullmatch(r"\d{3,5}x\d{3,5}", want):
+        _fail("connect_remote", f"bad size '{want}' — nothing was started", fix="use size='WIDTHxHEIGHT', e.g. '1440x900'")
+    try:
+        pw, warnings = remote.password(t)
+        probe = remote.probe_vnc(t, pw) if t["protocol"] == "vnc" else remote.probe_rdp(t)
+    except remote.RemoteError as e:
+        _fail("connect_remote", e.error + " — nothing was started", fix=e.fix)
+    if t["protocol"] == "vnc":
+        if "width" in probe:
+            want = f"{probe['width']}x{probe['height']}"
+            if size and size != want:
+                warnings.append(f"size {size} ignored: a VNC display shows the remote screen at its own size, {want}")
+        else:
+            warnings.append(f"the VNC server offers only security types {probe['auth']}, which the probe does not "
+                            f"speak; the display uses {want} and the viewer logs in by itself — if the remote screen "
+                            "is larger, set its size in the target")
+    where = f"{t['protocol']}://{t['host']}:{t['port']}"
+    n = _open_display("connect_remote", want, "Glovebox {display} — remote " + target, f"remote {target}", where)
+    try:
+        warnings += _start_wm(n)
+        keyboard, clip_sync, bridge_warnings = _bridge_host(n)
+        warnings += bridge_warnings
+        appenv = _env(n)
+        appenv.pop("WAYLAND_DISPLAY", None)
+        stdin_data = None
+        if t["protocol"] == "vnc":
+            # TigerVNC reads VNC_PASSWORD; MenuKey= stops F8 from opening the viewer's own menu
+            if pw:
+                appenv["VNC_PASSWORD"] = pw
+            if t["user"]:
+                appenv["VNC_USERNAME"] = t["user"]
+            args = [client, f"{t['host']}::{t['port']}", "-FullScreen", "-Shared", "-MenuKey=",
+                    "-RemoteResize=0", "-AlertOnFatalError=0", "-ReconnectOnError=0"]
+        else:
+            lines = [f"/v:{t['host']}:{t['port']}", f"/cert:{t['certificate']}", "/f", "+clipboard",
+                     "-grab-keyboard", "/log-level:WARN"]
+            if t["user"]:
+                lines.append(f"/u:{t['user']}")
+            if t["domain"]:
+                lines.append(f"/d:{t['domain']}")
+            if pw:
+                lines.append(f"/p:{pw}")
+            args, stdin_data = [client, "/args-from:stdin"], "\n".join(lines) + "\n"
+        proc, err, fix = _spawn_checked(n, args, appenv, _app_log(n), REMOTE_APT, stdin_data=stdin_data)
+        if err:
+            raise remote.RemoteError(err, fix or "app_log() would show the client's output")
+        deadline = time.time() + REMOTE_CONNECT_S
+        while time.time() < deadline and proc.poll() is None and not _client_window(n):
+            time.sleep(0.3)
+        time.sleep(1.0)                     # a refused login closes the window again at once
+        if proc.poll() is not None:
+            tail = _log_tail(_app_log(n))
+            raise remote.RemoteError(f"the {t['protocol'].upper()} client ended without a session"
+                                     + (f": {tail}" if tail else ""),
+                                     "check the user and password in the target; for RDP also that the user may "
+                                     "log in remotely and that the certificate rule fits (certificate: tofu|ignore)")
+        if not _client_window(n):
+            raise remote.RemoteError(f"no remote screen after {REMOTE_CONNECT_S} s",
+                                     "the remote machine may be slow or asking for something; retry, or check "
+                                     "app_log() of a launch that stays open")
+        INSTANCES[n].update(app_pid=proc.pid, remote={"target": target, "protocol": t["protocol"],
+                                                      "host": t["host"], "port": t["port"], "user": t["user"]})
+        with open(_remote_file(n), "w") as f:
+            json.dump(INSTANCES[n]["remote"], f)
+        W, H = _geometry(n)
+    except remote.RemoteError as e:
+        _close(n)
+        _fail("connect_remote", e.error + " (the display was closed again)", fix=e.fix, instance=n)
+    except ToolError:
+        _close(n)
+        raise
+    except Exception as e:   # noqa: BLE001 — never leave a live display behind a raw exception
+        _close(n)
+        _fail("connect_remote", f"connect failed after the display started (closed again): {e!r}",
+              fix="retry; if it persists report status() output", instance=n)
+    return _ok("connect_remote", n, remote=INSTANCES[n]["remote"], client=client, width=W, height=H,
+               desktop=probe.get("desktop", ""), warnings=warnings, keyboard=keyboard, clipboard_sync=clip_sync,
+               note="a real computer: accessibility, act, browser and upload_file do not reach it; "
+                    "find with vision or screenshots, and verify each step")
 
 
 # ---------- per-instance control ----------
@@ -1399,6 +1597,13 @@ def _do_parse(instance: int = 1, box_threshold: float = 0.05, granularity: str =
     v = _vision()
     mode = v["effective"]
     base = {"ok": True, "action": "parse_screen", "instance": n, "vision": mode}
+    if _remote_of(n):
+        if source == "a11y":
+            _fail("parse_screen", f"instance {n} shows a remote desktop: its accessibility information stays on "
+                  "the remote computer", fix="use source='vision' (or 'auto'), or screenshot(instance) and click(x, y)",
+                  instance=n, vision=mode)
+        base["a11y_unavailable"] = "a remote desktop: only its pixels reach this computer"
+        source = "vision"
     if source != "vision":
         with _ilock(n):
             elems, meta = _a11y_parse(n)
@@ -3161,7 +3366,9 @@ def status() -> str:
     tesseract: {binary, pytesseract, langs, lang, ready, reason}},
     "instances": [...same as list_instances], "panel_default": bool (GLOVEBOX_PANEL), "keyboard": {host_layout, override}, "clipboard_sync":
     {enabled, poll_s, note}, "deps": {xdotool, xclip, xephyr, openbox, wmctrl, xdpyinfo, xkbcomp,
-    setxkbmap, dbus_run_session, tesseract, nvidia_smi, xprop, atspi, gtk3: true|false}, "notes": [...], "tips": [...]}
+    setxkbmap, dbus_run_session, tesseract, nvidia_smi, xprop, atspi, gtk3: true|false},
+    "remote": {config, targets: [{name, protocol, host, port, user, …}], error, clients: {vnc, rdp}} — the
+    remote desktops connect_remote may open (no passwords shown), "notes": [...], "tips": [...]}
     ("tips": the tools that save the most round-trips on this setup — read them once).
     "vision.effective" is the grounding backend actually in use (none|basic|local), re-resolved
     every 20 s (installing OmniParser takes effect without a restart); when GLOVEBOX_VISION=auto it
@@ -3239,7 +3446,16 @@ def status() -> str:
             notes.append("browsers run with --no-sandbox here (Docker's default seccomp profile forbids the user "
                          "namespaces Chromium's sandbox needs), so the container is the only isolation layer: "
                          "start it with `--security-opt seccomp=<chrome profile>` to get Chromium's sandbox back")
+    try:
+        rtargets, rerror = [remote.public(t) for t in remote.load().values()], None
+    except remote.RemoteError as e:
+        rtargets, rerror = [], f"{e.error} — {e.fix}"
+    remote_info = {"config": remote.config_path(), "targets": rtargets, "error": rerror,
+                   "clients": {"vnc": _client("vnc"), "rdp": _client("rdp")}}
+    if rerror:
+        notes.append(f"remote targets file unusable: {rerror}")
     return _ok("status", version=__version__, host_display=HOST, tmp_dir=TMP, container=container,
+               remote=remote_info,
                cleanup_on_exit=_truthy(os.environ.get("GLOVEBOX_CLEANUP_ON_EXIT", "")),
                vision={**v, "gpu": gpu, "omniparser": omni, "tesseract": tess},
                instances=_instance_rows(), panel_default=PANEL_DEFAULT, keyboard=keyboard,

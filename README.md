@@ -214,7 +214,7 @@ multimodal model (fine for Claude Code, Cursor, and other image-capable MCP clie
 > **Driving it with an AI agent?** Paste [`AGENTS.md`](AGENTS.md) into the agent's system prompt — it
 > teaches the observe → act → verify loop, grounding, the upload/unicode gotchas, and when to stop.
 
-## Tools (31)
+## Tools (32)
 
 | Tool | What |
 |---|---|
@@ -231,6 +231,7 @@ multimodal model (fine for Claude Code, Cursor, and other image-capable MCP clie
 | `press_keys("ctrl+a" / "Return" / "ctrl+a Delete")` | Keys, combos, and space-separated **sequences** (xdotool syntax). Every token is validated against the X keysym table **before** anything is pressed — an invalid name anywhere in a sequence errors with nothing pressed. |
 | `browser(action="info"\|"navigate"\|"text"\|"eval")` | The instance's Chromium over CDP: current URL/title and tabs, exact navigation (waits for load), the rendered page text without OCR, or a JavaScript expression's value (Promises awaited; `timeout_s` 1–600, default 30; results over `max_chars` come back truncated and flagged). `info` also returns `viewport` (`dpr`, `left`, `top`) to turn the page's CSS pixels into click coordinates. |
 | `manage_window(action, window_id?)` | activate / close / minimize / maximize / restore / move / resize a window (ids from `window_info`; 0 = the active one) — switch between an app's windows and dialogs. |
+| `connect_remote(target, size?)` | Open a **remote computer's desktop** (Windows over RDP; macOS Screen Sharing or Linux over VNC; Linux xrdp over RDP) in a new instance; every other tool then drives that computer. `target` is a **name from your targets file** — the agent cannot pass a host or a password. The target is probed first (host answers, port speaks VNC/RDP, VNC password accepted, the remote screen size), so a mistake fails before a window opens. The remote screen is pixels: grounding uses vision/screenshots, `fill` types without a focus check. See [Remote desktops](#remote-desktops). |
 | `start_app(command)` | Start another app on an existing instance (same window/cursor) — a second tool, or a restart. |
 | `clipboard(action="get"\|"set", text?)` | Read the instance's clipboard (select + `ctrl+c`, then read **exact** text — no OCR) or set it (then `ctrl+v`). Per-instance; text is mirrored to/from the **host** clipboard by the per-instance bridge, so a person can copy-paste across. |
 | `wait_for_stable(instance, timeout_ms?, threshold?)` | Wait until the screen **stops changing** (page loaded, app drew) instead of guessing a delay. Reports `stable`/`timed_out` honestly. |
@@ -388,6 +389,48 @@ resulting screen in a single call — no separate screenshot round-trip. Use `se
 the delay, `wait_for_stable(observe="screenshot")` when you don't. Default `none` keeps routine steps
 cheap; opt into `screenshot`/`parse` on the steps that change the page (navigations, submits).
 
+### Remote desktops
+
+`connect_remote("win-test")` opens another computer's desktop in a glovebox window: FreeRDP for
+RDP, TigerVNC's viewer for VNC (`sudo apt install freerdp3-x11 tigervnc-viewer`; the container's
+`basic` and `full` app sets include both). Only targets **you** list can be reached, in
+`~/.config/glovebox/remotes.json` (or the file named by `GLOVEBOX_REMOTES`):
+
+```json
+{
+  "win-test": {"protocol": "rdp", "host": "192.168.1.20", "user": "gbtest",
+               "password_file": "~/.config/glovebox/win-test.pass", "size": "1440x900"},
+  "mac-mini": {"protocol": "vnc", "host": "mac-mini.local", "password_env": "MAC_VNC_PASSWORD"}
+}
+```
+
+Keys per target: `protocol` (`rdp` | `vnc`), `host`, `port` (default 3389 / 5900), `user`,
+`domain` (RDP), one of `password_file` / `password_env` / `password`, `size` (RDP session size;
+VNC uses the remote screen's own), `certificate` (RDP: `tofu` = trust the first certificate seen,
+the default; `ignore`; `deny`; `fingerprint:sha256:<hex>`), `note`. Keep the file and password
+files `chmod 600`; `connect_remote` warns when they are readable by others.
+`status().remote` lists the targets without their passwords.
+
+The password reaches the client through its environment (VNC) or stdin (RDP), never through a
+command line other users could read with `ps`, and never through the agent.
+
+Turning remote access on:
+
+- **Windows** (Pro, Enterprise, Education, Server; Home cannot accept connections): Settings →
+  System → Remote Desktop → On. Use an account with a password that is in the "Remote Desktop
+  Users" group (`net localgroup "Remote Desktop Users" gbtest /add`). A connection signs out
+  whoever uses the machine's own screen.
+- **macOS**: System Settings → General → Sharing → Screen Sharing → (i) → "VNC viewers may
+  control screen with password". VNC uses only the first 8 characters of that password. On a
+  Mac `super` is ⌘ (`press_keys("super+c")`) — not yet checked on a real Mac.
+- **Linux**: a VNC server (x11vnc, wayvnc, GNOME's Remote Desktop) or xrdp.
+- **A VM** must be reachable from this computer: a bridged network adapter, or a port forward
+  of 3389 / 5900 on its host.
+
+What changes on a remote screen: it is pixels only. `find_elements`/`parse_screen` answer from
+vision (`source="a11y"` fails with a fix), `act`, `browser` and `upload_file` do not apply, and
+`fill` reports `focus_checked: false`. Every click lands on a real computer.
+
 ### Files & uploads
 
 Each instance gets a staging folder **`files/<N>/`** inside the install dir — a stable place to drop
@@ -471,11 +514,15 @@ pkill Xephyr      # closes the sandbox (browser + WM + display)
   uploads are your real files. For OS-level isolation from your files use
   [container mode](#container-mode-docker): there the apps see only the two folders mounted into it.
 - You can watch everything live and close it instantly with `pkill Xephyr`.
+- **`connect_remote` is the exception to the sandbox:** its clicks land on a real computer. It
+  reaches only the targets you list in your remote targets file, and an agent never sees their
+  passwords.
 - Automate responsibly — only sites and services you are authorized to use.
 
 ## Files
 
-- `server.py` — the MCP server (all 31 tools).
+- `server.py` — the MCP server (all 32 tools).
+- `remote.py` — `connect_remote`: the remote targets file, password sources, the VNC/RDP probes.
 - `a11y.py` — accessibility grounding: the in-page DOM walker for browsers (read, re-locate, act over CDP) and the AT-SPI client.
 - `a11y_tree.py` — AT-SPI helper that dumps and operates a native app's accessibility tree; runs under the system `python3` like `a11y_focus.py`.
 - `vision.py` — vision backends: selection rules, GPU preflight, tesseract grouping, OmniParser lifecycle (`check` / `install-omniparser` CLI).

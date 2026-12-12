@@ -21,6 +21,8 @@ EXPECTED_TOOLS = {
     "clipboard", "wait_for_stable", "window_info", "app_log",
     # 0.7.0
     "act",
+    # 0.8.0
+    "connect_remote",
 }
 
 
@@ -39,7 +41,7 @@ def _vision(monkeypatch, **kw):
 def test_all_tools_registered():
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     assert names == EXPECTED_TOOLS
-    assert len(names) == 31
+    assert len(names) == 32
 
 
 def test_descriptions_are_agent_first():

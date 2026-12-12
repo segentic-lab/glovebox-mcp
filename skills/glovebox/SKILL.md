@@ -95,6 +95,7 @@ Coordinates are absolute pixels, top-left origin, inside the instance's display
 | Ctrl-click / double / triple click | `click(x, y, instance, modifiers="ctrl")` · `count=2` · `count=3` |
 | Windows and dialogs | `window_info(instance)` → `manage_window("activate"/"close"/"resize", instance, window_id)` |
 | Second app in the same window | `start_app("inkscape", instance)` |
+| Drive a remote Windows / Mac / Linux computer | `connect_remote("win-test")` — names the person listed (`status().remote.targets`); then the usual tools, vision and screenshots only; every click lands on a real machine |
 | Why did it crash / draw nothing? | `app_log(instance)` |
 | Done | `close_instance(instance)` (or `all_launched=True`); instance 1 is protected |
 
