@@ -91,6 +91,31 @@ Left open by this round:
   exposes them over AT-SPI only with accessibility forced on.
 - **Publishing the image** (GHCR) is a manual workflow, not yet run.
 
+## 0.8.0 — remote desktops (decided 2026-12-12, on the `remote-desktops` branch)
+
+Asked for by GauntletBot: its customers test Windows and Mac apps, and glovebox could only drive
+apps inside its own displays. `connect_remote` runs an RDP (FreeRDP) or VNC (TigerVNC) client
+full-screen in a new instance, so the existing tools drive the remote machine unchanged; the
+agent may open only targets the person lists, and never handles their passwords.
+
+Done and checked live: VNC and RDP against local test servers (connect, OCR, click, type, keys,
+the failure paths, no password in `ps`), and RDP against a Windows 11 VM — winget installed VS
+Code from a PowerShell command typed through the VM's Slovenian layout. Two fixes came out of
+that run: the target's `keyboard` setting, and `close_instance` stopping the host bridge.
+
+Left open:
+
+- **macOS**: not yet run against a real Mac (Screen Sharing's VNC password, ⌘ as `super`,
+  Retina screen sizes — a 2880×1800 screen makes large screenshots; `scale` helps).
+- **A refused RDP login**: FreeRDP's shadow test server accepts any password, so the message for
+  a wrong Windows password is untested.
+- **VNC servers that offer only VeNCrypt/TLS**: the probe cannot read their screen size; the
+  display then uses the configured size and the viewer logs in by itself.
+- **Remote accessibility**: the remote screen is pixels. Windows UI Automation would need an
+  agent on the remote machine; not planned.
+- **Scaling**: a remote screen larger than wanted cannot be scaled down for the agent yet
+  (FreeRDP's `/smart-sizing` could; it changes coordinate mapping, so it needs care).
+
 ## 0.5.x — candidates, not yet committed
 
 - Xephyr `-ac` → an xauth cookie per instance (today any local user can attach to an instance

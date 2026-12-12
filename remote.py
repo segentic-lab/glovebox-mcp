@@ -6,11 +6,12 @@ person writes (GLOVEBOX_REMOTES, default ~/.config/glovebox/remotes.json):
 
     {
       "win-test": {"protocol": "rdp", "host": "192.168.1.20", "user": "tester",
-                   "password_file": "~/.config/glovebox/win-test.pass"},
+                   "password_file": "win-test.pass"},
       "mac-mini": {"protocol": "vnc", "host": "mac-mini.local", "password_env": "MAC_VNC_PASSWORD"}
     }
 
-A host that is not in the file cannot be reached through glovebox. Passwords come from a file, an
+A host that is not in the file cannot be reached through glovebox. A password_file given as a plain
+name sits next to the targets file. Passwords come from a file, an
 environment variable or the entry itself, and reach the client through its environment (VNC) or
 its stdin (RDP), never through a command line that `ps` would show.
 """
@@ -46,7 +47,7 @@ def config_path() -> str:
 
 
 EXAMPLE = ('{"win-test": {"protocol": "rdp", "host": "192.168.1.20", "user": "tester", '
-           '"password_file": "~/.config/glovebox/win-test.pass"}}')
+           '"password_file": "win-test.pass"}}')
 
 
 def load() -> dict:
@@ -120,6 +121,8 @@ def password(t: dict) -> tuple[str, list]:
         pw = v
     elif "password_file" in s:
         p = os.path.expanduser(str(s["password_file"]))
+        if not os.path.isabs(p):        # a plain name: next to the targets file (works in the container too)
+            p = os.path.join(os.path.dirname(config_path()), p)
         try:
             st = os.stat(p)
             with open(p, encoding="utf-8") as f:

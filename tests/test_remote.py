@@ -197,3 +197,10 @@ def test_rdp_certificate_problem_names_the_pin(tmp_path):
     clean = tmp_path / "clean.log"
     clean.write_text("[WARN] keycode 0x08 -> no RDP scancode found\n")
     assert server._rdp_certificate_problem(str(clean)) is None
+
+
+def test_a_plain_password_file_name_sits_next_to_the_targets_file(targets, tmp_path):
+    path = targets({"t": {"protocol": "rdp", "host": "h", "password_file": "t.pass"}})
+    (path.parent / "t.pass").write_text("next-to-it\n")
+    (path.parent / "t.pass").chmod(0o600)
+    assert remote.password(remote.load()["t"]) == ("next-to-it", [])

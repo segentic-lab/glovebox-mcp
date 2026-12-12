@@ -8,6 +8,10 @@ Like a lab **glovebox**: the agent reaches in and manipulates real applications,
 your desktop. Bring the sandbox up, log into whatever sites or apps you want to automate *inside
 that window*, and the agent operates only there — you can watch it live and close it instantly.
 
+It can also open **another computer's desktop** — Windows over RDP, macOS or Linux over VNC — in
+such a window: [`connect_remote`](#remote-desktops) drives test machines and VMs with the same
+tools, limited to the machines you list.
+
 > Speaks the [Model Context Protocol](https://modelcontextprotocol.io), so it works with MCP clients
 > like Claude Code. Your host can run Wayland; the sandbox gives the agent a real X server to drive.
 
@@ -40,6 +44,9 @@ your filesystem. For OS-level isolation run glovebox inside a VM or container.
   practice: without a window manager Xephyr ignores synthetic pointer motion, so clicks would land in
   the screen center (`launch_app` warns when it is missing).
 - A **browser** in the sandbox (Chromium, Chrome, Brave, Edge, Vivaldi or Opera).
+- **Remote desktops** (optional, for `connect_remote`): `freerdp3-x11` (RDP) and
+  `tigervnc-viewer` (VNC). The installer offers them; the container's `basic` and `full` app sets
+  have them.
 - **NVIDIA GPU (≥6 GB VRAM)** — only for the `local` vision mode. The server checks this itself
   (`status()` → `vision.gpu`) and `auto` falls back to `basic`/`none` when it is not met.
 
@@ -128,6 +135,7 @@ What is different from native mode — `status()` says so in `container` and `no
 | Logins | your per-instance profiles in `profiles/` | `container-data/profiles` — log in once through the web viewer; kept across rebuilds |
 | Where you watch | windows on your desktop | the web viewer, published on `127.0.0.1` only (`GLOVEBOX_VNC_PASSWORD` adds a password) |
 | Grounding | accessibility, OCR, or OmniParser on your GPU | accessibility and OCR; optionally your GPU through the host's vision service (below) |
+| Remote desktops | the targets file in `~/.config/glovebox/` | the same file, mounted read-only into a newly created container (password files named next to it come along; `password_env` does not) |
 | File paths in replies | host paths | container paths (`/app/files/<N>/…` = `container-data/files/<N>/…` on the host) |
 
 Chromium runs with `--no-sandbox` in the container, because Docker's default seccomp profile
@@ -140,7 +148,7 @@ allows user namespaces and Glovebox keeps Chromium's sandbox on by itself.
 | Set | Apps | Image size |
 |---|---|---|
 | `browser` (default) | Chromium | ~1.8 GB |
-| `basic` | + Mousepad (editor), PCManFM (files), Evince (PDF), Eye of GNOME (images), Galculator, File Roller, xterm | ~2.0 GB |
+| `basic` | + Mousepad (editor), PCManFM (files), Evince (PDF), Eye of GNOME (images), Galculator, File Roller, xterm, the RDP and VNC clients for `connect_remote` | ~2.0 GB |
 | `full` | + LibreOffice, GIMP, Inkscape, Firefox ESR, VLC | ~3.5 GB |
 
 ```bash
@@ -391,28 +399,47 @@ cheap; opt into `screenshot`/`parse` on the steps that change the page (navigati
 
 ### Remote desktops
 
-`connect_remote("win-test")` opens another computer's desktop in a glovebox window: FreeRDP for
-RDP, TigerVNC's viewer for VNC (`sudo apt install freerdp3-x11 tigervnc-viewer`; the container's
-`basic` and `full` app sets include both). Only targets **you** list can be reached, in
-`~/.config/glovebox/remotes.json` (or the file named by `GLOVEBOX_REMOTES`):
+`connect_remote("win-test")` opens another computer's desktop full-screen in a new glovebox
+window: FreeRDP for RDP (Windows, xrdp), TigerVNC's viewer for VNC (macOS, Linux). Every tool then
+works on it as on a local app. Checked live against a Windows 11 VM: the agent opened PowerShell,
+typed a `winget install` command and installed VS Code.
+
+Install the two clients once: `./install.sh --remote` (or `sudo apt install freerdp3-x11
+tigervnc-viewer`); the container's `basic` and `full` app sets include both. `status().remote`
+says which clients are found.
+
+Only targets **you** list can be reached. The agent passes a name, never a host or a password.
+The list lives in `~/.config/glovebox/remotes.json` (or the file named by `GLOVEBOX_REMOTES`):
 
 ```json
 {
   "win-test": {"protocol": "rdp", "host": "192.168.1.20", "user": "gbtest",
-               "password_file": "~/.config/glovebox/win-test.pass", "size": "1440x900"},
+               "password_file": "win-test.pass", "keyboard": "si", "size": "1440x900"},
   "mac-mini": {"protocol": "vnc", "host": "mac-mini.local", "password_env": "MAC_VNC_PASSWORD"}
 }
 ```
 
-Keys per target: `protocol` (`rdp` | `vnc`), `host`, `port` (default 3389 / 5900), `user`,
-`domain` (RDP), one of `password_file` / `password_env` / `password`, `size` (RDP session size;
-VNC uses the remote screen's own), `certificate` (RDP: `tofu` = trust the first certificate seen,
-the default; `ignore`; `deny`; `fingerprint:sha256:<hex>`), `keyboard` (RDP: the remote's
-keyboard layout, e.g. `si`, `de`, `fr(azerty)` — RDP sends key positions, so with the host's US
-layout a Slovenian Windows receives `'` for `-` and swaps `y`/`z`; with `"keyboard": "si"` glovebox
-types through the remote's layout and every character arrives as sent), `note`. Keep the file and password
-files `chmod 600`; `connect_remote` warns when they are readable by others.
-`status().remote` lists the targets without their passwords.
+Save a password without it landing in your shell history:
+
+```bash
+read -rs -p "Password: " P && printf '%s' "$P" > ~/.config/glovebox/win-test.pass && chmod 600 ~/.config/glovebox/win-test.pass; unset P
+```
+
+| Key | Meaning |
+|---|---|
+| `protocol` | `rdp` or `vnc` (required) |
+| `host`, `port` | address; port defaults to 3389 (RDP) / 5900 (VNC) |
+| `user`, `domain` | the account to sign in with (RDP; `user` is ignored by most VNC servers) |
+| `password_file` · `password_env` · `password` | one of them. A plain file name sits next to the targets file |
+| `size` | RDP session size, e.g. `1440x900`; VNC uses the remote screen's own size |
+| `certificate` | RDP: `tofu` (trust the first certificate seen, the default), `fingerprint:sha256:<hex>` (pin it), `ignore`, `deny` |
+| `keyboard` | RDP: the remote's keyboard layout (`si`, `de`, `fr(azerty)`). RDP sends key positions, so a Slovenian Windows driven with a US layout receives `'` for `-` and swaps `y`/`z`. With the layout set, every character arrives as typed. VNC sends characters and needs no layout |
+| `note` | free text, shown in `status()` |
+
+Keep the targets file and password files `chmod 600`; `connect_remote` warns when others can
+read them. `status().remote` lists the targets without their passwords. In
+[container mode](#container-mode-docker) the targets folder is mounted read-only into a newly
+created container, password files included (`password_env` stays on the host).
 
 The password reaches the client through its environment (VNC) or stdin (RDP), never through a
 command line other users could read with `ps`, and never through the agent.
@@ -477,6 +504,7 @@ in-progress downloads.
 | `GLOVEBOX_CONTAINER` · `GLOVEBOX_IMAGE` · `GLOVEBOX_DATA` · `GLOVEBOX_VIEW_PORT` | `glovebox` · `glovebox-mcp:local` · `./container-data` · `6080` | container mode: name, image, host folder for files + profiles, host port of the web viewer |
 | `GLOVEBOX_DESKTOP_SIZE` · `GLOVEBOX_VNC_PASSWORD` | `1920x1080` · none | container mode: size of the virtual desktop, password for the viewer (applied when the container is created) |
 | `GLOVEBOX_APPS` | `browser` | container mode: app set of the image `container.py build` / compose make (`browser` · `basic` · `full`) |
+| `GLOVEBOX_REMOTES` | `~/.config/glovebox/remotes.json` | `connect_remote`'s targets file: the remote computers an agent may open (see [Remote desktops](#remote-desktops)); in container mode its folder is mounted read-only into a newly created container |
 | `GLOVEBOX_CONTAINER_VISION` | unset (OCR) | container mode: `host` → a newly created container shares this machine's GPU vision service |
 
 ## Maintenance (`local` mode)

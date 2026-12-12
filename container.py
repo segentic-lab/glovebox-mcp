@@ -24,6 +24,9 @@ Environment:
   GLOVEBOX_VIEW_PORT   host port of the web viewer        (default: 6080, bound to 127.0.0.1)
   GLOVEBOX_DESKTOP_SIZE, GLOVEBOX_VNC_PASSWORD            passed to a NEWLY created container
   GLOVEBOX_APPS        app set of the image `build` makes: browser (default) | basic | full
+  GLOVEBOX_REMOTES     connect_remote's targets file (default ~/.config/glovebox/remotes.json): if it
+                       exists, its folder is mounted read-only into a NEWLY created container
+                       (password files named relative to it come along; password_env does not)
   GLOVEBOX_CONTAINER_VISION   host = give a NEWLY created container this machine's GPU vision
                        service (Linux host with a native `./install.sh local`): the image stays
                        small and the models are loaded once for native and container agents.
@@ -121,6 +124,12 @@ def run_args(image: str) -> list:
             args += ["-e", f"{k}={os.environ[k]}"]
     if PORT != "6080":
         args += ["-e", f"GLOVEBOX_VIEW_URL={VIEW_URL}"]
+    targets = remote_targets_file()
+    if targets:
+        # the person's remote targets (connect_remote): read-only; password files named relative
+        # to it sit in the same folder and come along
+        args += ["-v", f"{os.path.dirname(targets)}:{REMOTES_MOUNT}:ro",
+                 "-e", f"GLOVEBOX_REMOTES={REMOTES_MOUNT}/{os.path.basename(targets)}"]
     if wants_host_vision():
         share = os.path.dirname(vision_service.share_socket())
         os.makedirs(share, mode=0o700, exist_ok=True)
@@ -128,6 +137,20 @@ def run_args(image: str) -> list:
         args += ["-v", f"{share}:{VISION_MOUNT}:ro", "-e", f"GLOVEBOX_VISION_SOCKET={VISION_MOUNT}/vision.sock",
                  "-e", "GLOVEBOX_VISION_REMOTE=1"]
     return args + [image]
+
+
+REMOTES_MOUNT = "/home/glovebox/.config/glovebox"
+
+
+def remote_targets_file():
+    """The host's remote targets file (GLOVEBOX_REMOTES or ~/.config/glovebox/remotes.json) if
+    it exists — mounted into a NEWLY created container."""
+    p = os.environ.get("GLOVEBOX_REMOTES", "").strip()
+    if not p:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+        p = os.path.join(base, "glovebox", "remotes.json")
+    p = os.path.abspath(os.path.expanduser(p))
+    return p if os.path.isfile(p) else None
 
 
 def wants_host_vision() -> bool:

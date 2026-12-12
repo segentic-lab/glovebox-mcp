@@ -26,12 +26,20 @@ reported to MCP clients during the initialize handshake.
   A target's `keyboard` names the remote's layout (RDP sends key positions; without it a
   Slovenian Windows got `'` for `-` and swapped `y`/`z`). Checked live against a Windows 11 VM
   over RDP: winget installed VS Code from a typed PowerShell command with AltGr characters.
+  A `password_file` given as a plain name sits next to the targets file. Container mode mounts
+  the targets folder read-only into a newly created container (`GLOVEBOX_REMOTES` is set
+  inside), and the image's `~/.config` is writable so FreeRDP can keep known certificates.
+  `./install.sh --remote` installs the two clients natively (apt); without it the installer
+  prints the one-line command.
 
 ### Fixed
 - **A closed instance's host bridge kept serving its number** for up to ~3.5 s, until its
   liveness check noticed. An instance launched on that number at once got the old bridge — with
   the old instance's keyboard settings, so it copied the wrong keymap back every 5 s.
   `close_instance` now stops the bridge (it records its pid in its lock file).
+- **The container entrypoint** re-owned `/home/glovebox` with `chown -R` when it remapped the
+  sandbox user's id; it now stays on the container's own filesystem (`find -xdev`), so it never
+  walks into a mounted folder.
 - **Taskbar for a person working in the window.** `launch_app(..., panel=true)`, or
   `GLOVEBOX_PANEL=1` for every launch and `start-display.sh`, adds a 32 px bar on the bottom edge:
   an Applications menu built from the machine's `.desktop` entries, Run…, a button per open

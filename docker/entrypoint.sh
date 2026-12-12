@@ -13,7 +13,9 @@ if [ "$(id -u)" = "0" ]; then
   if [ "$WANT_UID" != "0" ] && [ "$WANT_UID" != "$(id -u glovebox)" ]; then
     [ "$WANT_GID" != "0" ] && [ "$WANT_GID" != "$(id -g glovebox)" ] && groupmod -o -g "$WANT_GID" glovebox
     usermod -o -u "$WANT_UID" glovebox
-    chown -R glovebox:glovebox /home/glovebox
+    # -xdev: not into the remote targets folder, a read-only bind mount (chown there would fail
+    # and stop this script, or — mounted writable — change the owner of the person's files)
+    find /home/glovebox -xdev -exec chown -h glovebox:glovebox {} +
     find /app -xdev -maxdepth 1 ! -name files ! -name profiles -exec chown glovebox:glovebox {} +
   fi
   for d in /app/files /app/profiles; do

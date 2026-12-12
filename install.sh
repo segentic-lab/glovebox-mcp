@@ -18,13 +18,14 @@
 #         --no-skill          do not install the Claude Code skill (auto-installed when ~/.claude exists)
 #         --no-screenparser   local mode: OmniParser's own detector only (no 153 MB ScreenParser download)
 #         --dev               also install the test dependencies (pytest)
+#         --remote            native: also install the RDP + VNC clients for connect_remote (apt)
 #         -y, --yes           never ask: no mode named means auto, even on a terminal
 #         --plan              print what would be installed (after any questions) and stop
 #
 # System packages need sudo — on Debian/Ubuntu the script runs apt itself; elsewhere it prints the line.
 # Idempotent: re-run it any time (it only downloads what is missing).
 set -e
-MODE=""; SKILL=1; SCREENPARSER=1; DEV=0; APPS=browser; CVISION=""; NEXT=""; YES=0; PLAN=0
+MODE=""; SKILL=1; SCREENPARSER=1; DEV=0; APPS=browser; CVISION=""; NEXT=""; YES=0; PLAN=0; REMOTE=0
 for a in "$@"; do
   if [[ -n "$NEXT" ]]; then printf -v "$NEXT" '%s' "$a"; NEXT=""; continue; fi
   case "$a" in
@@ -35,9 +36,10 @@ for a in "$@"; do
     --no-skill) SKILL=0 ;;
     --no-screenparser) SCREENPARSER=0 ;;
     --dev) DEV=1 ;;
+    --remote) REMOTE=1 ;;
     -y|--yes) YES=1 ;;
     --plan) PLAN=1 ;;
-    -h|--help) sed -n 2,26p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,27p "$0"; exit 0 ;;
     *) MODE="$a" ;;
   esac
 done
@@ -279,6 +281,18 @@ elif command -v pacman >/dev/null 2>&1; then
 else
   echo "▶ Missing:$MISS — install these tools with your package manager, then re-run:"
   echo "    Xephyr, openbox, scrot, xdpyinfo (x11-utils), xkbcomp + setxkbmap (x11-xkb-utils), xmodmap, xdotool, wmctrl, xclip, tesseract (+ slv data); optional: at-spi2-core + PyGObject for the system python3 (fill's focus check)"; exit 1
+fi
+
+# ---- remote desktops (optional): the clients connect_remote drives ----
+have_any() { local c; for c in "$@"; do command -v "$c" >/dev/null 2>&1 && return 0; done; return 1; }
+if ! have_any xfreerdp3 xfreerdp || ! have_any xtigervncviewer vncviewer; then
+  if [[ "$REMOTE" == 1 ]] && command -v apt-get >/dev/null 2>&1; then
+    echo "▶ Installing the RDP and VNC clients for connect_remote (needs sudo) …"
+    sudo apt-get install -y freerdp3-x11 tigervnc-viewer || \
+      echo "  ! not installed — on older releases the RDP client is freerdp2-x11; connect_remote reports what is missing"
+  else
+    echo "▶ Remote desktops (connect_remote) are optional: ./install.sh --remote, or sudo apt install freerdp3-x11 tigervnc-viewer"
+  fi
 fi
 
 # ---- python env (deps come from pyproject's extras: one source of truth) ----

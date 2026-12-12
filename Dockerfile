@@ -47,6 +47,7 @@ RUN set -e; \
     fi
 
 RUN useradd -m -u ${UID} -s /bin/bash glovebox \
+    && install -d -o glovebox -g glovebox /home/glovebox/.config \
     && mkdir -p /app/files /app/profiles /tmp/.X11-unix \
     && chmod 1777 /tmp/.X11-unix \
     && chown -R glovebox:glovebox /app

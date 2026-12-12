@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "glovebox-mcp"
 dynamic = ["version"]
-description = "Sandboxed computer-use MCP — drive a real browser + desktop apps in a nested X11 window."
+description = "Sandboxed computer-use MCP — drive a real browser + desktop apps in a nested X11 window, or a remote Windows/macOS/Linux desktop over RDP/VNC."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -19,6 +19,9 @@ keywords = [
   "ai-agents",
   "browser-automation",
   "sandbox",
+  "remote-desktop",
+  "rdp",
+  "vnc",
 ]
 classifiers = [
   "License :: OSI Approved :: MIT License",

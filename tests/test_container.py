@@ -170,3 +170,23 @@ def test_image_copies_every_module_the_server_imports():
     copied = " ".join(l for l in open(os.path.join(root, "Dockerfile")).read().splitlines() if ".py" in l)
     missing = [m for m in re.findall(r'"(\w+)"', modules) if f"{m}.py" not in copied]
     assert missing == []
+
+
+def test_remote_targets_folder_is_mounted_read_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(container, "DATA", str(tmp_path / "data"))
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    monkeypatch.setenv("GLOVEBOX_REMOTES", str(cfg / "targets.json"))
+    assert not any("GLOVEBOX_REMOTES" in a for a in container.run_args("img")), "no file, no mount"
+    (cfg / "targets.json").write_text("{}")
+    args = container.run_args("img")
+    assert f"{cfg}:{container.REMOTES_MOUNT}:ro" in args
+    assert f"GLOVEBOX_REMOTES={container.REMOTES_MOUNT}/targets.json" in args
+
+
+def test_entrypoint_never_chowns_into_the_targets_mount():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = open(os.path.join(root, "docker", "entrypoint.sh")).read()
+    assert "chown -R glovebox:glovebox /home/glovebox" not in script
+    assert "find /home/glovebox -xdev" in script
