@@ -35,6 +35,7 @@ import fcntl
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -84,9 +85,10 @@ def display_layout(disp: str, env: dict = None) -> str:
     return lay
 
 
-def requested_layout() -> tuple:
-    """(layout, variant) from GLOVEBOX_KEYBOARD ('si', 'si(nodeadkeys)', 'de,us'); ('', '') if unset."""
-    v = os.environ.get("GLOVEBOX_KEYBOARD", "").strip()
+def requested_layout(value: str = None) -> tuple:
+    """(layout, variant) from `value` or GLOVEBOX_KEYBOARD ('si', 'si(nodeadkeys)', 'de,us');
+    ('', '') if unset."""
+    v = (value if value is not None else os.environ.get("GLOVEBOX_KEYBOARD", "")).strip()
     m = re.fullmatch(r"([A-Za-z,]+)(?:\((\w+)\))?", v)
     return (m.group(1), m.group(2) or "") if m else ("", "")
 
@@ -147,7 +149,7 @@ def copy_keymap(disp: str, host: str, host_env: dict) -> str:
     return ""
 
 
-def apply_keymap(disp: str, host: str, host_env: dict = None) -> dict:
+def apply_keymap(disp: str, host: str, host_env: dict = None, layout_value: str = None) -> dict:
     """Make the instance's keyboard behave like the host's. Returns
     {"method": "host-keymap"|"setxkbmap"|"xephyr-default", "host_layout": str, "verified": bool|None,
     "warning"?: str}. "verified" is whether the instance's keymap signature now equals the host's
@@ -157,14 +159,15 @@ def apply_keymap(disp: str, host: str, host_env: dict = None) -> dict:
     disp, host = _disp(disp), _disp(host)
     host_env = host_env or {**os.environ, "DISPLAY": host}
     inst_env = {**os.environ, "DISPLAY": disp}
-    layout, variant = requested_layout()
+    layout, variant = requested_layout(layout_value)
     if layout and shutil.which("setxkbmap"):
         cmd = ["setxkbmap", "-display", disp, "-layout", layout] + (["-variant", variant] if variant else [])
         try:
             r = _run(cmd, inst_env)
             if r.returncode == 0:
                 return {"method": "setxkbmap", "layout": layout + (f"({variant})" if variant else ""),
-                        "host_layout": display_layout(host, host_env), "source": "GLOVEBOX_KEYBOARD",
+                        "host_layout": display_layout(host, host_env),
+                        "source": "GLOVEBOX_KEYBOARD" if layout_value is None else "remote target",
                         "verified": None}
             warn = f"setxkbmap {layout} failed: {(r.stderr or '').strip()[:120]}"
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -289,6 +292,35 @@ def running(n) -> bool:
     return False
 
 
+def stop(n, wait_s: float = 2.0) -> bool:
+    """End the bridge of instance n (it would otherwise live until its liveness check notices the
+    display is gone, up to ~3.5 s — long enough to serve a NEW instance that reused the number,
+    with the old one's keyboard settings). True when no bridge runs afterwards."""
+    if not running(n):
+        return True
+    try:
+        with open(lock_path(n)) as fh:
+            pid = int(fh.read().strip() or 0)
+    except (OSError, ValueError):
+        pid = 0
+    if pid > 1:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                if b"host_bridge" not in fh.read():
+                    pid = 0                     # the pid was reused by something else
+        except OSError:
+            pid = 0
+    if pid > 1:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.time() + wait_s
+    while time.time() < deadline and running(n):
+        time.sleep(0.05)
+    return not running(n)
+
+
 def run_bridge(n, host: str, interval: float = POLL_S, log=None, host_env: dict = None) -> int:
     """Foreground loop until the instance display goes away: clipboard mirroring every `interval`
     and a keymap check every KEYMAP_CHECK_S. Returns an exit code: 0 normal, 2 another bridge
@@ -306,6 +338,10 @@ def run_bridge(n, host: str, interval: float = POLL_S, log=None, host_env: dict 
         lk.close()
         log(f"another bridge already serves {disp}")
         return 2
+    lk.seek(0)
+    lk.truncate()
+    lk.write(str(os.getpid()))       # stop() reads it
+    lk.flush()
     henv = host_env or {**os.environ, "DISPLAY": host}
     ienv = {**os.environ, "DISPLAY": disp}
     clip = shutil.which("xclip") is not None

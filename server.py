@@ -464,13 +464,13 @@ def _host_env() -> dict:
     return e
 
 
-def _bridge_host(n) -> tuple:
+def _bridge_host(n, layout: str = None) -> tuple:
     """Make instance n usable by a PERSON too: copy the host keymap (AltGr characters) and start
     the clipboard bridge. Returns (keyboard dict, clipboard_sync bool, warnings list). Never
     raises — a failed bridge is reported, the instance is still usable by the agent."""
     warnings = []
     try:
-        kb = host_bridge.apply_keymap(_disp(n), HOST, _host_env())
+        kb = host_bridge.apply_keymap(_disp(n), HOST, _host_env(), layout)
     except Exception as e:   # noqa: BLE001 — bridging must never take the launch down
         kb = {"method": "xephyr-default", "host_layout": "", "verified": False,
               "warning": f"keymap copy failed: {e!r}"}
@@ -482,7 +482,9 @@ def _bridge_host(n) -> tuple:
             warnings.append("xclip is not installed: no clipboard sync with the host (and no unicode type_text)")
         else:
             try:
-                clip = host_bridge.ensure_running(n, HOST, _host_env())
+                # a remote target's own layout: the bridge must keep it, not the host's
+                benv = {**_host_env(), "GLOVEBOX_KEYBOARD": layout} if layout else _host_env()
+                clip = host_bridge.ensure_running(n, HOST, benv)
                 if not clip:
                     warnings.append(f"the host bridge did not start for {_disp(n)} (no clipboard sync); "
                                     f"see {host_bridge.log_path(n)}")
@@ -725,6 +727,7 @@ def _close(n) -> bool:
     _kill_xephyr(n)
     if _up(n):
         return False
+    host_bridge.stop(n)      # before the number can be reused by a new instance
     if _group_pids(n):
         time.sleep(0.5)
         _kill_groups(n, signal.SIGKILL)     # the display is gone; whatever ignored SIGTERM has no purpose left
@@ -1395,7 +1398,7 @@ def connect_remote(target: str = "", size: str = "") -> str:
     n = _open_display("connect_remote", want, "Glovebox {display} — remote " + target, f"remote {target}", where)
     try:
         warnings += _start_wm(n)
-        keyboard, clip_sync, bridge_warnings = _bridge_host(n)
+        keyboard, clip_sync, bridge_warnings = _bridge_host(n, t["keyboard"] or None)
         warnings += bridge_warnings
         appenv = _env(n)
         appenv.pop("WAYLAND_DISPLAY", None)

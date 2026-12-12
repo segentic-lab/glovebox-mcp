@@ -27,7 +27,7 @@ PROTOCOLS = {"vnc": 5900, "rdp": 3389}
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 CERT = re.compile(r"^(tofu|ignore|deny|fingerprint:[A-Za-z0-9:,]+)$")
 KEYS = {"protocol", "host", "port", "user", "domain", "password", "password_file", "password_env",
-        "size", "certificate", "note"}
+        "size", "certificate", "keyboard", "note"}
 PROBE_TIMEOUT = 8.0
 
 
@@ -88,13 +88,17 @@ def load() -> dict:
         if not CERT.fullmatch(cert):
             raise RemoteError(f"{path}: target {name!r} has a bad certificate rule {cert!r}",
                               "use tofu (trust the first certificate seen), ignore, deny or fingerprint:sha256:<hex>")
+        kbd = str(entry.get("keyboard", ""))
+        if kbd and not re.fullmatch(r"[A-Za-z]{2,8}(\([A-Za-z0-9_]{1,30}\))?", kbd):
+            raise RemoteError(f"{path}: target {name!r} has a bad keyboard layout {kbd!r}",
+                              "use the remote's X layout name, e.g. si, de, fr, gb or si(nodeadkeys)")
         for k in ("user", "domain"):
             v = str(entry.get(k, ""))
             if "\n" in v or "\r" in v:
                 raise RemoteError(f"{path}: target {name!r} has a line break in {k!r}", f"remove it from {k}")
         out[name] = {"name": name, "protocol": proto, "host": host, "port": port,
                      "user": str(entry.get("user", "")), "domain": str(entry.get("domain", "")),
-                     "size": str(size), "certificate": cert, "note": str(entry.get("note", ""))[:300],
+                     "size": str(size), "certificate": cert, "keyboard": kbd, "note": str(entry.get("note", ""))[:300],
                      "_secret": {k: entry[k] for k in ("password", "password_file", "password_env") if k in entry}}
     return out
 

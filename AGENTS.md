@@ -208,7 +208,11 @@ target lists them. On that instance:
 - **It is a real machine.** Every click lands on it, and a connection may sign out the person
   using its own screen. Do not close, delete, install, send or change settings the task did not
   ask for. Remote apps are slower to draw: `wait_for_stable` after each step.
-- On a Mac, `super` is ⌘ (`press_keys("super+c")`).
+- On a Mac, `super` is ⌘ (`press_keys("super+c")`). On Windows, `press_keys("super")` opens Start
+  and `super+r` the Run box.
+- **Check what you typed** before pressing Enter (a zoomed `screenshot(region=…)`): if symbols
+  arrive changed (`'` for `-`, `y`/`z` swapped), the target's keyboard layout is not set — stop and
+  tell the person to add `"keyboard": "<layout>"` to the target.
 - `close_instance(id)` disconnects; it does not sign the remote user out.
 
 ## When to STOP (do not brute-force)

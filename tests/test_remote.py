@@ -43,6 +43,7 @@ def test_default_path_is_xdg(monkeypatch, tmp_path):
     ({"protocol": "rdp", "host": "a", "certificate": "yes"}, "certificate"),
     ({"protocol": "rdp", "host": "a", "user": "x\n/p:injected"}, "line break"),
     ({"protocol": "rdp", "host": "a", "bogus": 1}, "unknown keys"),
+    ({"protocol": "rdp", "host": "a", "keyboard": "si; rm -rf"}, "keyboard"),
 ])
 def test_bad_entries_are_refused_with_a_reason(targets, entry, says):
     targets({"t": entry})

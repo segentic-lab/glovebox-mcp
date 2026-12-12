@@ -407,7 +407,10 @@ RDP, TigerVNC's viewer for VNC (`sudo apt install freerdp3-x11 tigervnc-viewer`;
 Keys per target: `protocol` (`rdp` | `vnc`), `host`, `port` (default 3389 / 5900), `user`,
 `domain` (RDP), one of `password_file` / `password_env` / `password`, `size` (RDP session size;
 VNC uses the remote screen's own), `certificate` (RDP: `tofu` = trust the first certificate seen,
-the default; `ignore`; `deny`; `fingerprint:sha256:<hex>`), `note`. Keep the file and password
+the default; `ignore`; `deny`; `fingerprint:sha256:<hex>`), `keyboard` (RDP: the remote's
+keyboard layout, e.g. `si`, `de`, `fr(azerty)` — RDP sends key positions, so with the host's US
+layout a Slovenian Windows receives `'` for `-` and swaps `y`/`z`; with `"keyboard": "si"` glovebox
+types through the remote's layout and every character arrives as sent), `note`. Keep the file and password
 files `chmod 600`; `connect_remote` warns when they are readable by others.
 `status().remote` lists the targets without their passwords.
 
